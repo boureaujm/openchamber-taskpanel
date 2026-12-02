@@ -93,7 +93,7 @@ async function loadPlan() {
     if (unavailablePath === path) return;
     currentPlan = null; currentPlanContent = null; currentPlanPath = null;
     unavailablePath = path;
-    render(`Unable to read ${path}: it was moved or deleted.`);
+    render();
     return;
   }
   if (request !== planReadRequest || path !== selectedPath) return;
@@ -140,10 +140,12 @@ async function refreshPlans() {
   try {
     found = await discoverPlans();
   } catch {
+    if (request !== discoveryRequest || version !== selectionVersion || pickerOpen) return;
     if (!currentPlan) render();
     return;
   }
   if (request !== discoveryRequest || version !== selectionVersion || pickerOpen) return;
+  const listChanged = JSON.stringify(plans) !== JSON.stringify(found);
   plans = found;
   let saved = selectedPath;
   if (!saved) try { saved = await host.storage.get<string>("selectedPath") ?? null; } catch { /* selection discovery can continue */ }
@@ -151,7 +153,9 @@ async function refreshPlans() {
   let nextPath = plans[0] ?? null;
   if (saved?.toLowerCase().endsWith(".md")) try { nextPath = (await host.stat(saved)).kind === "file" ? saved : nextPath; } catch { /* use first discovered plan */ }
   if (request !== discoveryRequest || version !== selectionVersion || pickerOpen) return;
-  if (selectedPath !== nextPath) { selectedPath = nextPath; selectionVersion++; if (nextPath) persistSelection(nextPath); }
+  const selectionChanged = selectedPath !== nextPath;
+  if (selectionChanged) { selectedPath = nextPath; selectionVersion++; if (nextPath) persistSelection(nextPath); }
+  if (listChanged && !selectionChanged) render();
   await loadPlan();
 }
 
@@ -159,10 +163,20 @@ function toolbarMarkup() {
   const eye = `<svg class="tp-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.5-7 9.5-7 9.5 7 9.5 7-3.5 7-9.5 7-9.5-7-9.5-7Z"/><circle cx="12" cy="12" r="3"/>${showCompletedTasks ? "" : '<path d="M4 4l16 16"/>'}</svg>`;
   return `<div class="tp-toolbar" role="toolbar" aria-label="Plan actions"><button class="tp-icon-btn" id="open-picker" title="Choose a file" aria-label="Choose a Markdown file">${icons.down.replace("M12 5v14M6 13l6 6 6-6", "M12 5v14M5 12h14")}</button><button class="tp-icon-btn" id="toggle-completed" title="${showCompletedTasks ? "Hide" : "Show"} completed tasks" aria-label="${showCompletedTasks ? "Hide" : "Show"} completed tasks" aria-pressed="${showCompletedTasks}">${eye}</button><button class="tp-icon-btn" id="refresh" title="Refresh" aria-label="Refresh">${icons.right.replace('m9 6 6 6-6 6', 'M20 7v5h-5M4 17v-5h5M5.6 9a7 7 0 0 1 11.8-2L20 12M4 12l2.6 5a7 7 0 0 0 11.8-2')}</button></div>`;
 }
-function render(error?: string) {
-  if (error) { emptyStateRendered = false; app.innerHTML = `<div class="tp-head"><div class="tp-file"><div class="tp-file-name">${icons.file}Task Panel</div></div>${toolbarMarkup()}</div><div class="tp-notice is-error" role="alert"><strong>Unable to read plan</strong>${escapeHtml(error)}</div>`; bindToolbar(); return; }
-  unavailablePath = null;
-  if (!currentPlan) { emptyStateRendered = true; app.innerHTML = `<div class="tp-head"><div class="tp-file"><div class="tp-file-name">${icons.file}Task Panel</div></div>${toolbarMarkup()}</div><div class="tp-notice"><strong>No tasks detected</strong>Choose a Markdown file with <code>+</code>, or create <code>openspec/changes/&lt;change&gt;/tasks.md</code>.</div>`; bindToolbar(); return; }
+function planChooser() {
+  if (!plans.length) return "";
+  const manual = selectedPath && !plans.includes(selectedPath) ? `<option value="${escapeHtml(selectedPath)}" selected>${escapeHtml(selectedPath)} (manual)</option>` : "";
+  return `<label class="tp-plan-selector">Detected plans <select id="detected-plan" aria-label="Detected plans">${manual}${plans.map(path => `<option value="${escapeHtml(path)}" ${path === selectedPath ? "selected" : ""}>${escapeHtml(path)}</option>`).join("")}</select></label>`;
+}
+function render() {
+  const preserveChooserFocus = document.activeElement === document.querySelector("#detected-plan") && document.activeElement !== null;
+  renderBody();
+  if (preserveChooserFocus) document.querySelector<HTMLSelectElement>("#detected-plan")?.focus();
+}
+function renderBody() {
+  const error = unavailablePath && unavailablePath === selectedPath ? `Unable to read ${unavailablePath}: it was moved or deleted.` : null;
+  if (error) { emptyStateRendered = false; app.innerHTML = `<div class="tp-head"><div class="tp-file"><div class="tp-file-name">${icons.file}Task Panel</div></div>${toolbarMarkup()}</div>${planChooser()}<div class="tp-notice is-error" role="alert"><strong>Unable to read plan</strong>${escapeHtml(error)}</div>`; bindToolbar(); return; }
+  if (!currentPlan) { emptyStateRendered = true; app.innerHTML = `<div class="tp-head"><div class="tp-file"><div class="tp-file-name">${icons.file}Task Panel</div></div>${toolbarMarkup()}</div>${planChooser()}<div class="tp-notice"><strong>No tasks detected</strong>Choose a Markdown file with <code>+</code>, or create <code>openspec/changes/&lt;change&gt;/tasks.md</code>.</div>`; bindToolbar(); return; }
   emptyStateRendered = false;
   const all = currentPlan.tasks, stats = progressOf(all), active = all.find((task) => !task.done), grouped = sections(all);
   const segments = `<span class="tp-seg" style="--n:1;--p:${stats.percent}%"><i></i></span>`;
@@ -175,12 +189,13 @@ function render(error?: string) {
     return `<section class="tp-section ${done === group.length ? "is-complete" : ""} ${collapsed ? "is-collapsed" : ""}" data-section="${escapeHtml(name)}"><button class="tp-section-head" aria-expanded="${!collapsed}"><span class="tp-section-num">${group[0]?.section === "Tasks" ? "··" : String(index + 1).padStart(2, "0")}</span><span class="tp-section-title">${escapeHtml(name)}</span><span class="tp-section-count">${done}/${group.length}</span>${icons.chevron}</button><ul class="tp-tasks">${rows}</ul></section>`;
   }).join("");
   const fileName = selectedPath?.split("/").pop() ?? "tasks.md";
-  app.innerHTML = `<header class="tp-head"><div class="tp-file"><div class="tp-file-name">${icons.file}${escapeHtml(fileName)}</div><div class="tp-file-path" title="${escapeHtml(selectedPath ?? "")}">${escapeHtml(selectedPath ?? "")}</div></div>${toolbarMarkup()}</header><div class="tp-progress"><div class="tp-progress-stats"><span class="tp-percent">${stats.percent}<span>%</span></span><span class="tp-count">${stats.completed} / ${stats.total} tasks</span></div><div class="tp-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${stats.percent}" aria-label="${stats.percent} % complete">${segments}</div></div>${active ? `<button class="tp-now" id="now"><span class="tp-now-dot" aria-hidden="true"></span><span class="tp-now-label"><b>${escapeHtml(taskParts(active).id)}</b>${escapeHtml(taskParts(active).label)}</span>${icons.down}</button>` : ""}<div class="tp-divider"></div>${body}`;
+  app.innerHTML = `<header class="tp-head"><div class="tp-file"><div class="tp-file-name">${icons.file}${escapeHtml(fileName)}</div><div class="tp-file-path" title="${escapeHtml(selectedPath ?? "")}">${escapeHtml(selectedPath ?? "")}</div></div>${toolbarMarkup()}</header>${planChooser()}<div class="tp-progress"><div class="tp-progress-stats"><span class="tp-percent">${stats.percent}<span>%</span></span><span class="tp-count">${stats.completed} / ${stats.total} tasks</span></div><div class="tp-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${stats.percent}" aria-label="${stats.percent} % complete">${segments}</div></div>${active ? `<button class="tp-now" id="now"><span class="tp-now-dot" aria-hidden="true"></span><span class="tp-now-label"><b>${escapeHtml(taskParts(active).id)}</b>${escapeHtml(taskParts(active).label)}</span>${icons.down}</button>` : ""}<div class="tp-divider"></div>${body}`;
   bindToolbar();
   document.querySelectorAll<HTMLButtonElement>(".tp-section-head").forEach((button) => button.addEventListener("click", () => { const section = button.closest<HTMLElement>(".tp-section")!; const name = section.dataset.section!; const collapsed = collapsedSections.has(name); if (collapsed) collapsedSections.delete(name); else collapsedSections.add(name); void host.storage.set("collapsedSections", [...collapsedSections]); render(); }));
   document.querySelector<HTMLButtonElement>("#now")?.addEventListener("click", () => document.querySelector<HTMLElement>(`.tp-task[data-task-line="${CSS.escape(active!.id)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }));
 }
 function bindToolbar() {
+  document.querySelector<HTMLSelectElement>("#detected-plan")?.addEventListener("change", (event) => { const path = (event.currentTarget as HTMLSelectElement).value; if (plans.includes(path)) void selectPlanFile(path); });
   document.querySelector<HTMLButtonElement>("#open-picker")?.addEventListener("click", () => void openFilePicker());
   document.querySelector<HTMLButtonElement>("#toggle-completed")?.addEventListener("click", () => { showCompletedTasks = !showCompletedTasks; render(); });
   document.querySelector<HTMLButtonElement>("#refresh")?.addEventListener("click", (event) => { const button = event.currentTarget as HTMLButtonElement; button.classList.remove("is-spinning"); void button.offsetWidth; button.classList.add("is-spinning"); window.setTimeout(() => button.classList.remove("is-spinning"), 700); void refreshPlans(); });
