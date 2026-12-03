@@ -6,6 +6,8 @@ OpenChamber extension that displays progress from Markdown task plans.
 
 Before any file write, commit, push, or build that modifies files: post the plan and stop, with no tool calls in that turn. Proceed only on explicit user approval. Read-only inspection (`git status`, `git diff`, `ls`, reading files) is allowed.
 
+This gate governs interactive sessions. CI jobs (`.github/workflows/ci.yml`, `.gitlab-ci.yml`) are non-interactive and cannot approve: there, writing the run's own report file named in the prompt (`opencode-preflight.out`, `opencode-changelog.out`) is pre-approved, and no other file may be written.
+
 ## Stack
 
 - TypeScript and Bun.
