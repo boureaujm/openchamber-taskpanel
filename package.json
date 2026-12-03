@@ -9,6 +9,7 @@
   },
   "license": "MIT",
   "type": "module",
+  "packageManager": "bun@1.4.2",
   "scripts": {
     "build": "bunx openchamber-guest-bundle panel/main.ts panel/main.js",
     "test": "bun test"
