@@ -24,8 +24,6 @@ jobs:
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
 
       - name: Restore Bun cache
         uses: actions/cache@v4
@@ -60,8 +58,6 @@ jobs:
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
 
       - name: Restore Bun cache
         uses: actions/cache@v4
@@ -78,6 +74,12 @@ jobs:
 
       - name: Run tests
         run: bun test
+
+      - name: Build panel
+        run: bun run build
+
+      - name: Check panel bundle is up to date
+        run: git diff --exit-code -- panel/main.js
 
   preflight:
     name: Preflight analysis

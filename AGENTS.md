@@ -19,6 +19,7 @@ bun test test/parser.test.ts
 ```
 
 The GitHub Actions workflow uses these same Bun commands. `bun run build` regenerates `panel/main.js`.
+Builds use the Bun version pinned in package.json (`packageManager`): 1.4.2.
 
 ## Behavior to preserve
 
