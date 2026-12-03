@@ -2,6 +2,10 @@
 
 OpenChamber extension that displays progress from Markdown task plans.
 
+## Approval gate
+
+Before any file write, commit, push, or build that modifies files: post the plan and stop, with no tool calls in that turn. Proceed only on explicit user approval. Read-only inspection (`git status`, `git diff`, `ls`, reading files) is allowed.
+
 ## Stack
 
 - TypeScript and Bun.
@@ -19,6 +23,7 @@ bun test test/parser.test.ts
 ```
 
 The GitHub Actions workflow uses these same Bun commands. `bun run build` regenerates `panel/main.js`.
+Builds use the Bun version pinned in package.json (`packageManager`): 1.4.2.
 
 ## Behavior to preserve
 
