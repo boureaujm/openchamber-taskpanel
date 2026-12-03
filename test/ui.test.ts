@@ -62,9 +62,12 @@ test("polls the selected plan without rediscovery and ignores stale, failed, and
   const app = {
     get innerHTML() { return html; },
     set innerHTML(value: string) { html = value; renderWrites++; elements.clear(); documentMock.activeElement = null; },
+    insertAdjacentHTML(_where: string, value: string) { html += value; },
   };
   const listeners = new Map<string, (event: { currentTarget: unknown }) => void>();
-  const element = (id: string) => ({
+  const element = (id: string, dataset: Record<string, string> = {}) => ({
+    id,
+    dataset,
     addEventListener(event: string, listener: (event: { currentTarget: unknown }) => void) {
       listeners.set(`${id}:${event}`, listener);
     },
@@ -83,7 +86,10 @@ test("polls the selected plan without rediscovery and ignores stale, failed, and
       const id = selector.slice(1);
       return app.innerHTML.includes(`id="${id}"`) ? (elements.get(id) ?? (elements.set(id, element(id)), elements.get(id)!)) : null;
     },
-    querySelectorAll() { return []; },
+    querySelectorAll(selector: string) {
+      if (selector === "[data-picker-directory]") return [...html.matchAll(/data-picker-directory="([^"]+)"/g)].map((match) => element(`dir:${match[1]}`, { pickerDirectory: match[1] }));
+      return [];
+    },
   };
   const host = {
     onReady(callback: typeof onReady) { onReady = callback; },
@@ -100,7 +106,7 @@ test("polls the selected plan without rediscovery and ignores stale, failed, and
       if (path === "openspec") return { entries: [{ name: "changes", kind: "directory" }] };
       if (path === "openspec/changes") return { entries: currentDirectory === "project-a" ? [{ name: "a", kind: "directory" }, { name: "b", kind: "directory" }] : [{ name: "b", kind: "directory" }] };
       if (path === "openspec/changes/b") return { entries: [{ name: "tasks.md", kind: "file" }] };
-      if (path === `openspec/changes/${currentDirectory === "project-a" ? "a" : "b"}`) return { entries: [{ name: "tasks.md", kind: "file" }] };
+      if (path === `openspec/changes/${currentDirectory === "project-a" ? "a" : "b"}`) return { entries: [{ name: "tasks.md", kind: "file" }, { name: "sub", kind: "directory" }] };
       return { entries: [] };
     },
     async stat(path: string) {
@@ -139,6 +145,18 @@ test("polls the selected plan without rediscovery and ignores stale, failed, and
   try {
     await import("../panel/main.ts");
     await onReady!({ directory: "." });
+    documentMock.querySelector("#open-picker")!.focus();
+    documentMock.querySelector("#open-picker")!.click();
+    expect(documentMock.activeElement).toBe(documentMock.querySelector("#close-picker"));
+    await flush();
+    expect(documentMock.activeElement).toBe(documentMock.querySelector("#close-picker"));
+    const folder = documentMock.querySelectorAll("[data-picker-directory]")[0]!;
+    folder.focus();
+    folder.click();
+    expect(documentMock.activeElement).toBe(documentMock.querySelector("#close-picker"));
+    await flush();
+    documentMock.querySelector("#close-picker")!.click();
+    expect(documentMock.activeElement).toBe(documentMock.querySelector("#open-picker"));
     expect(app.innerHTML).toContain('aria-label="Detected plans"');
     expect(app.innerHTML).toContain("openspec/changes/b/tasks.md");
     documentMock.querySelector("#detected-plan")!.focus();
@@ -149,10 +167,10 @@ test("polls the selected plan without rediscovery and ignores stale, failed, and
     deferNextARead = true;
     documentMock.querySelector("#detected-plan")!.change("openspec/changes/a/tasks.md");
     await flush();
-    documentMock.querySelector("#refresh")!.focus();
+    documentMock.querySelector("#now")!.focus();
     releaseARead!({ content: "# Plan A\n- [x] Completed A task\n- [ ] Initial A task" });
     await flush();
-    expect(documentMock.activeElement).not.toBe(documentMock.querySelector("#detected-plan"));
+    expect(documentMock.activeElement).toBe(documentMock.querySelector("#now"));
     expect(app.innerHTML).not.toContain("Completed A task");
     expect(app.innerHTML).toContain("Initial A task");
     expect(app.innerHTML).toContain("1 / 2 tasks");

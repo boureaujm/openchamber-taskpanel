@@ -34,6 +34,10 @@ let selectionVersion = 0;
 let selectionWrites = Promise.resolve();
 let badgeWrites = Promise.resolve();
 let pickerOpen = false;
+let pickerInitialFocus = false;
+let renderedPlanPath: string | null = null;
+let renderedPickerDirectory: string | null = null;
+let renderedDirectory: string | null = null;
 let pickerDirectory = ".";
 let pickerEntries: Array<{ name: string; kind: "file" | "directory" | "other" }> = [];
 let pickerError: string | null = null;
@@ -127,8 +131,10 @@ async function loadPickerDirectory(path: string) {
   } catch { if (request === pickerRequest) { pickerEntries = []; pickerError = "Unable to read this project folder."; } }
   if (request !== pickerRequest) return; pickerLoading = false; render();
 }
+function navigatePickerDirectory(path: string) { pickerInitialFocus = true; void loadPickerDirectory(path); }
 async function openFilePicker() {
   pickerOpen = true;
+  pickerInitialFocus = true;
   if (!directory) { pickerEntries = []; pickerLoading = false; pickerError = "Open a project to browse its files."; render(); return; }
   await loadPickerDirectory(selectedPath ? parentDirectory(selectedPath) ?? "." : ".");
 }
@@ -169,9 +175,30 @@ function planChooser() {
   return `<label class="tp-plan-selector">Detected plans <select id="detected-plan" aria-label="Detected plans">${manual}${plans.map(path => `<option value="${escapeHtml(path)}" ${path === selectedPath ? "selected" : ""}>${escapeHtml(path)}</option>`).join("")}</select></label>`;
 }
 function render() {
-  const preserveChooserFocus = document.activeElement === document.querySelector("#detected-plan") && document.activeElement !== null;
+  const active = document.activeElement as HTMLElement | null;
+  const focusId = ["open-picker", "toggle-completed", "refresh", "detected-plan", "now", "close-picker", "picker-up"].find((id) => active != null && active === document.querySelector(`#${id}`));
+  const section = active?.closest?.<HTMLElement>(".tp-section")?.dataset.section;
+  const sectionFocused = section !== undefined && active?.matches?.(".tp-section-head");
+  const rowFile = active?.dataset?.pickerFile, rowDirectory = active?.dataset?.pickerDirectory, crumb = active?.dataset?.crumb;
+  const plan = renderedPlanPath, folder = renderedPickerDirectory, context = renderedDirectory;
+  const initialPickerFocus = pickerOpen && pickerInitialFocus;
+  pickerInitialFocus = false;
   renderBody();
-  if (preserveChooserFocus) document.querySelector<HTMLSelectElement>("#detected-plan")?.focus();
+  renderedPlanPath = currentPlanPath;
+  renderedPickerDirectory = pickerOpen ? pickerDirectory : null;
+  renderedDirectory = directory;
+  if (initialPickerFocus) { document.querySelector<HTMLButtonElement>("#close-picker")?.focus(); return; }
+  if (focusId && (!pickerOpen || focusId === "close-picker" || focusId === "picker-up" && folder === pickerDirectory)) {
+    const control = document.querySelector<HTMLButtonElement | HTMLSelectElement>(`#${focusId}`);
+    if (control && !control.disabled) control.focus();
+  } else if (context === directory && pickerOpen && folder === pickerDirectory && (rowFile !== undefined || rowDirectory !== undefined || crumb !== undefined)) {
+    const attribute = rowFile !== undefined ? "pickerFile" : rowDirectory !== undefined ? "pickerDirectory" : "crumb";
+    const value = rowFile ?? rowDirectory ?? crumb;
+    const selector = attribute === "pickerFile" ? "[data-picker-file]" : attribute === "pickerDirectory" ? "[data-picker-directory]" : "[data-crumb]";
+    [...document.querySelectorAll<HTMLButtonElement>(selector)].find((item) => item.dataset[attribute] === value && !item.disabled)?.focus();
+  } else if (!pickerOpen && context === directory && plan === selectedPath && sectionFocused) {
+    [...document.querySelectorAll<HTMLButtonElement>(".tp-section-head")].find((item) => item.closest<HTMLElement>(".tp-section")?.dataset.section === section && !item.disabled)?.focus();
+  }
 }
 function renderBody() {
   const error = unavailablePath && unavailablePath === selectedPath ? `Unable to read ${unavailablePath}: it was moved or deleted.` : null;
@@ -206,13 +233,12 @@ function renderPicker() {
   const message = pickerError ?? (pickerLoading ? "Loading…" : rows ? "" : "No Markdown files in this folder.");
   app.insertAdjacentHTML("beforeend", `<div class="tp-scrim" id="picker-backdrop"><section class="tp-dialog" role="dialog" aria-modal="true" aria-labelledby="picker-title"><div class="tp-dialog-head"><span id="picker-title">Choose a plan</span><button class="tp-icon-btn" id="close-picker" aria-label="Close">${icons.close}</button></div><nav class="tp-crumbs" aria-label="Folder"><button class="tp-icon-btn" id="picker-up" ${parent === null ? "disabled" : ""} aria-label="Parent folder">${icons.up}</button>${pickerDirectory === "." ? '<button class="tp-crumb" aria-current="page">root</button>' : pickerDirectory.split("/").map((part, index, parts) => `<button class="tp-crumb" data-crumb="${escapeHtml(parts.slice(0, index + 1).join("/"))}" ${index === parts.length - 1 ? 'aria-current="page"' : ""}>${escapeHtml(part)}</button>`).join("/")}</nav><div class="tp-list">${rows || `<p class="tp-notice">${escapeHtml(message)}</p>`}</div><div class="tp-dialog-foot"><span><span class="tp-kbd">↑↓</span>navigate</span><span><span class="tp-kbd">↵</span>open</span><span><span class="tp-kbd">esc</span>close</span></div></section></div>`);
   const close = () => { pickerOpen = false; pickerRequest += 1; render(); document.querySelector<HTMLButtonElement>("#open-picker")?.focus(); };
-  document.querySelector<HTMLButtonElement>("#close-picker")?.addEventListener("click", close); document.querySelector<HTMLElement>("#picker-backdrop")?.addEventListener("click", (event) => { if (event.target === event.currentTarget) close(); }); document.querySelector<HTMLButtonElement>("#picker-up")?.addEventListener("click", () => { if (parent) void loadPickerDirectory(parent); });
-  document.querySelectorAll<HTMLButtonElement>("[data-crumb]").forEach((button) => button.addEventListener("click", () => void loadPickerDirectory(button.dataset.crumb!)));
-  document.querySelectorAll<HTMLButtonElement>("[data-picker-directory]").forEach((button) => button.addEventListener("click", () => void loadPickerDirectory(button.dataset.pickerDirectory!)));
+  document.querySelector<HTMLButtonElement>("#close-picker")?.addEventListener("click", close); document.querySelector<HTMLElement>("#picker-backdrop")?.addEventListener("click", (event) => { if (event.target === event.currentTarget) close(); }); document.querySelector<HTMLButtonElement>("#picker-up")?.addEventListener("click", () => { if (parent) navigatePickerDirectory(parent); });
+  document.querySelectorAll<HTMLButtonElement>("[data-crumb]").forEach((button) => button.addEventListener("click", () => navigatePickerDirectory(button.dataset.crumb!)));
+  document.querySelectorAll<HTMLButtonElement>("[data-picker-directory]").forEach((button) => button.addEventListener("click", () => navigatePickerDirectory(button.dataset.pickerDirectory!)));
   document.querySelectorAll<HTMLButtonElement>("[data-picker-file]").forEach((button) => button.addEventListener("click", () => void selectPlanFile(button.dataset.pickerFile!)));
   const rowsForKeyboard = [...document.querySelectorAll<HTMLButtonElement>(".tp-row")];
-  rowsForKeyboard.find((row) => row.classList.contains("is-selected"))?.focus();
-  document.querySelector<HTMLElement>("#picker-backdrop")?.addEventListener("keydown", (event) => { const index = rowsForKeyboard.indexOf(document.activeElement as HTMLButtonElement); if (event.key === "Escape") close(); else if (event.key === "ArrowDown") { event.preventDefault(); rowsForKeyboard[Math.min(index + 1, rowsForKeyboard.length - 1)]?.focus(); } else if (event.key === "ArrowUp") { event.preventDefault(); rowsForKeyboard[Math.max(index - 1, 0)]?.focus(); } else if (event.key === "Enter") { (document.activeElement as HTMLButtonElement)?.click(); } });
+  document.querySelector<HTMLElement>("#picker-backdrop")?.addEventListener("keydown", (event) => { const index = rowsForKeyboard.indexOf(document.activeElement as HTMLButtonElement); if (event.key === "Escape") close(); else if (event.key === "ArrowDown") { event.preventDefault(); rowsForKeyboard[Math.min(index + 1, rowsForKeyboard.length - 1)]?.focus(); } else if (event.key === "ArrowUp") { event.preventDefault(); rowsForKeyboard[Math.max(index - 1, 0)]?.focus(); } else if (event.key === "Enter") { event.preventDefault(); (document.activeElement as HTMLButtonElement)?.click(); } });
 }
 
 host.onReady(async (ctx) => { applyHostReady(ctx, document.documentElement); directory = ctx.directory; try { const saved = await host.storage.get<string[]>("collapsedSections"); collapsedSections = new Set(saved ?? []); } catch { /* plan loading does not depend on saved UI state */ } await refreshPlans(); if (poll) window.clearInterval(poll); poll = window.setInterval(() => void loadPlan(), POLL_MS); });
