@@ -2,6 +2,10 @@
 
 OpenChamber extension that displays progress from Markdown task plans.
 
+## Approval gate
+
+Before any file write, commit, push, or build that modifies files: post the plan and stop, with no tool calls in that turn. Proceed only on explicit user approval. Read-only inspection (`git status`, `git diff`, `ls`, reading files) is allowed.
+
 ## Stack
 
 - TypeScript and Bun.
