@@ -17,6 +17,8 @@ The extension searches for:
 
 It understands Markdown checkboxes at the start of a list item (`- [ ]`, `- [x]`) and at the end of a heading (`## 1. Schema [ ]`). For headings, the parent section becomes the enclosing heading, so numbered plans like `## 1. Database` / `### 1.1 Install server [x]` keep their grouping.
 
+When multiple plans are discovered, use **Detected plans** to switch the displayed checklist. The `+` button still opens other Markdown files manually.
+
 ## Install in OpenChamber
 
 1. Open **Settings → Extensions**.
