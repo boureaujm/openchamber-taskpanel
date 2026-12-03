@@ -27,6 +27,9 @@ bun test test/parser.test.ts
 The GitHub Actions workflow uses these same Bun commands. `bun run build` regenerates `panel/main.js`.
 Builds use the Bun version pinned in package.json (`packageManager`): 1.4.2.
 
+## Branches
+Branch names start with a plural type prefix: `tasks/` for minor repo actions, `fixes/` for bug fixes, `features/` for features. Follow with a short kebab-case description, for example `fixes/parser-stale-refresh`.
+
 ## Behavior to preserve
 
 - Plans are discovered in `openspec/changes/**/tasks.md`, `task.md`, `tasks.md`, `.openchamber/task.md`, and `.openchamber/tasks.md`. When several are found, the first sorted path is loaded; a saved selection wins.
